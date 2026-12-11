@@ -14,7 +14,7 @@
 <style>
 :root{--bs:560px;--light:#ebecd0;--dark:#739552}
 *{box-sizing:border-box}
-html,body{margin:0;background:#302e2b;color:#fff;font-family:"Segoe UI",system-ui,-apple-system,Roboto,Arial,sans-serif}
+html,body{overflow-x:hidden;margin:0;background:#302e2b;color:#fff;font-family:"Segoe UI",system-ui,-apple-system,Roboto,Arial,sans-serif}
 #app{display:flex;gap:18px;justify-content:center;align-items:flex-start;padding:14px}
 .left{display:flex;flex-direction:column;gap:6px}
 .player{display:flex;align-items:center;gap:8px;height:38px;padding-left:32px;font-size:14px;font-weight:600}
@@ -61,7 +61,7 @@ textarea{height:190px;resize:vertical}
 input[type=text]{font-family:inherit;font-size:15px}
 .row{display:flex;gap:8px;align-items:center;margin:10px 0}
 .row label{color:#bab9b8;font-size:13px;white-space:nowrap}
-.muted{color:#9e9c9a;font-size:12.5px;line-height:1.45}
+.muted{color:#9e9c9a;font-size:12.5px;line-height:1.45;overflow-wrap:anywhere}
 .err{background:#5a2320;color:#ffb4ab;padding:10px;border-radius:6px;font-size:13px;margin:8px 0}
 .games{display:flex;flex-direction:column;gap:6px;margin-top:10px}
 .gitem{background:#302e2b;border-radius:6px;padding:9px 10px;cursor:pointer;font-size:13px;display:flex;gap:8px;align-items:center}
@@ -455,16 +455,22 @@ function getPool(){
   if(POOL.starting) return POOL.starting;
   POOL.starting=(async()=>{
     let order=WASM_OK?['sf19','wasm','asm']:['asm'];
-    const sv=savedMode();if(sv&&order.indexOf(sv)>0) order=order.slice(order.indexOf(sv));
+    // Stockfish 19 пропускаем только если он не загрузился в последние 30 минут
+    let f19=null;try{f19=JSON.parse(localStorage.getItem('sf19_fail')||'null');}catch(e){}
+    if(f19&&Date.now()-f19.t<18e5){order=order.filter(m=>m!=='sf19');POOL.err='sf19: '+f19.why;}
     let first=null,mode=null;
     for(const m of order){
       try{
         const url=m==='sf19'?await sf19WorkerUrl():null;
         first=await new Engine(m,url).start(m==='sf19'?45000:m==='wasm'?20000:90000);mode=m;break;
-      }catch(e){POOL.err=(POOL.err?POOL.err+'; ':'')+m+': '+((e&&e.message)||e);}
+      }catch(e){
+        const why=((e&&e.message)||String(e));
+        POOL.err=(POOL.err?POOL.err+'; ':'')+m+': '+why;
+        if(m==='sf19'){try{localStorage.setItem('sf19_fail',JSON.stringify({t:Date.now(),why}));}catch(x){}}
+      }
     }
     if(!first) throw new Error('load');
-    try{localStorage.setItem('sf_mode',JSON.stringify({mode,t:Date.now()}));}catch(e){}
+    try{if(mode==='sf19') localStorage.removeItem('sf19_fail');}catch(e){}
     const rest=await Promise.all(Array.from({length:poolSize(mode)-1},()=>new Engine(mode,mode==='sf19'?SF19_URL:null).start(90000).catch(()=>null)));
     POOL.engines=[first].concat(rest.filter(Boolean));POOL.mode=mode;
     return POOL.engines;
