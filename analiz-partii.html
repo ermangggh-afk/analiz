@@ -594,6 +594,7 @@ async function runAnalysis(game,depth){
   if(S.cancel) return;
   pool.forEach(e=>e.send('ucinewgame'));
   if(POOL.mode!=='sf19') depth=Math.max(8,depth-4);
+  S.depthUsed=depth;
   const info=' · Stockfish '+(POOL.mode==='sf19'?'19':'10')+' × '+pool.length;
   const t0=Date.now();let done=0,next=0;
   const work=async eng=>{
@@ -661,7 +662,7 @@ function setProg(t,f){$('#progTxt').textContent=t;$('#progPct').textContent=f?Ma
 
 function kForElo(e){
   e=+e; if(!e||isNaN(e)) e=1500;
-  const lo=700,hi=2200,kLo=0.0020,kHi=0.00368;
+  const lo=700,hi=2200,kLo=0.0029,kHi=0.00368;
   if(e<=lo) return kLo; if(e>=hi) return kHi;
   return kLo+(e-lo)*(kHi-kLo)/(hi-lo);
 }
@@ -682,7 +683,7 @@ function classifyAll(){
     let loss=isBest?0:Math.max(0,wBefore-wAfter);
     let c;
     const prevBook=i===0||(S.cls[i-1]&&S.cls[i-1].c==='book');
-    if(i<S.book.plies||(i<4&&prevBook&&loss<0.02)) c='book';
+    if(i<S.book.plies||(i<4&&prevBook&&loss<0.06)) c='book';
     else if(p.legal===1) c='forced';
     else if(isBest||loss<0.003) c='best';
     else if(loss<0.02) c='excellent';
@@ -704,7 +705,11 @@ function classifyAll(){
       if(wBefore-secondW>=0.12&&secondW<0.8&&!recapture) c='great';
     }
     // Упущение: соперник ошибся, а ход не наказал
-    if((c==='mistake'||c==='blunder')&&i>0&&S.cls[i-1]&&S.cls[i-1].loss>=0.10&&wBefore>=0.55&&wAfter>=0.3) c='miss';
+    // «Упущенная возможность»: соперник ошибся, а ход вернул позицию примерно туда, где она была до его ошибки
+    if((c==='mistake'||c==='blunder')&&i>0&&S.cls[i-1]&&S.cls[i-1].loss>=0.10&&R[i-1]){
+      const wPrev=mw(R[i-1].ev);
+      if(wBefore>=0.55&&wAfter>=wPrev-0.03) c='miss';
+    }
     let acc=100;
     if(!['best','brilliant','great','book','forced'].includes(c)){
       acc=103.1668*Math.exp(-0.04354*(loss*100))-3.1669+1;acc=Math.max(0,Math.min(100,acc));
@@ -728,7 +733,8 @@ function gameAccuracy(color){
   const sw=items.reduce((x,[,w])=>x+w,0);
   const weighted=items.reduce((x,[a,w])=>x+a*w,0)/sw;
   const harmonic=items.length/items.reduce((x,[a])=>x+1/Math.max(a,1),0);
-  return (weighted+harmonic)/2;
+  // Chess.com заметно мягче к единичным зевкам, чем гармоническое среднее Lichess
+  return 0.9*weighted+0.1*harmonic;
 }
 function ratingFromAcc(a){
   const pts=[[0,100],[30,250],[50,500],[60,750],[70,1050],[75,1250],[80,1500],[85,1800],[90,2150],[94,2500],[97,2800],[100,3100]];
@@ -895,7 +901,7 @@ function renderSummary(){
   });
   s+='<div class="sep"></div>';
   s+='<div class="lbl">Рейтинг партии*</div><div class="n">'+(aw==null?'—':ratingFromAcc(aw))+'</div><div></div><div class="n">'+(ab==null?'—':ratingFromAcc(ab))+'</div>';
-  s+='</div><div class="muted" style="margin-top:6px">* приблизительно, по точности игры</div>';
+  s+='</div><div class="muted" style="margin-top:6px">* приблизительно, по точности игры<br>Движок: Stockfish '+(POOL.mode==='sf19'?'19 Lite':'10 (запасной)')+' · глубина '+(S.depthUsed||'?')+' · потоков: '+POOL.engines.length+'</div>';
   const box=$('#summary');box.innerHTML=s;box.classList.remove('hidden');
 }
 
